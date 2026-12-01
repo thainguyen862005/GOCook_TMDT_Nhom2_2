@@ -1,3 +1,4 @@
+import { isFutureMealSchedule, normalizeMealTime, vietnamToday } from '../../constants/mealTimes';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useDocumentTitle } from '../../hooks/common/useDocumentTitle';
@@ -57,6 +58,9 @@ export function CookingRequestPage() {
       preferredChefId:chefId>0?chefId:undefined,preferredMenuId:menuId>0?menuId:undefined,
       serviceArea:formatPoint(province,coords),
     };
+    if (!isFutureMealSchedule(input.mealDate, input.mealTime)) {
+      setError('Vui lòng chọn ngày và giờ bắt đầu nấu ở tương lai.'); return;
+    }
     if (input.budgetMin > input.budgetMax || input.adults < 1 || input.children < 0) {
       setError('Vui lòng kiểm tra số người và khoảng ngân sách.'); return;
     }
@@ -87,8 +91,9 @@ export function CookingRequestPage() {
           <label className="field">Mức độ cay<select name="spice"><option>Không cay</option><option>Ít cay</option><option>Vừa</option><option>Cay</option></select></label>
         </section>
         <section className="card stack"><h2>2. Thời gian và địa chỉ</h2>
-          <label className="field">Ngày dùng bữa<input type="date" name="mealDate" defaultValue={dateParam} required min={new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)} /></label>
-          <label className="field">Bữa ăn<select name="mealTime" defaultValue={timeParam==='11:30'?'Bữa trưa':'Bữa tối'}><option>Bữa trưa</option><option>Bữa tối</option></select></label>
+          <label className="field">Ngày nấu<input type="date" name="mealDate" defaultValue={dateParam} required min={vietnamToday()} /></label>
+          <label className="field">Giờ bắt đầu nấu<input type="time" name="mealTime" step={60} defaultValue={normalizeMealTime(timeParam)} required /></label>
+                <p className="small muted">Cần đầu bếp mở đủ 3 giờ liên tục kể từ giờ bạn chọn. Hệ thống kiểm tra lịch trước khi tạo đơn.</p>
           <label className="field">Tỉnh/thành nơi nấu ăn
             <select name="serviceArea" required value={province} onChange={e=>{setProvince(e.target.value);setWard('');setCoords(null);}}>
               <option value="">Chọn tỉnh/thành</option>

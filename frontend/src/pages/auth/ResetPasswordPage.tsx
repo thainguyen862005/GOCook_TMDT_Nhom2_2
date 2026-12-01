@@ -1,3 +1,4 @@
+import { PasswordInput } from '../../components/common/PasswordInput';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { authClient } from '../../clients/authClient';
@@ -76,8 +77,8 @@ export function ResetPasswordPage() {
         </form>
       ) : (
         <form className="stack" onSubmit={reset}>
-          <label className="field">Mật khẩu mới<input type="password" minLength={12} maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
-          <label className="field">Xác nhận mật khẩu<input type="password" minLength={12} maxLength={128} value={confirm} onChange={(e) => setConfirm(e.target.value)} required /></label>
+          <label className="field">Mật khẩu mới<PasswordInput minLength={12} maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
+          <label className="field">Xác nhận mật khẩu<PasswordInput minLength={12} maxLength={128} value={confirm} onChange={(e) => setConfirm(e.target.value)} required /></label>
           <button className="btn" disabled={busy}>{busy ? 'Đang lưu...' : 'Lưu mật khẩu mới'}</button>
         </form>
       )}

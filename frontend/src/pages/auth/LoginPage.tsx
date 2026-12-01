@@ -1,3 +1,4 @@
+import { PasswordInput } from '../../components/common/PasswordInput';
 import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { AuthShell } from "../../components/auth/AuthShell";
@@ -77,8 +78,7 @@ export function LoginPage() {
         </label>
         <label className="field">
           Mật khẩu
-          <input
-            type="password"
+          <PasswordInput
             value={form.password}
             onChange={(e) => setForm({ ...form, password: e.target.value })}
             placeholder="Nhập mật khẩu"

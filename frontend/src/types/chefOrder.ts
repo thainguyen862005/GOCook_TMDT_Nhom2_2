@@ -27,5 +27,5 @@ export interface ChefReceipt {
   id:number; filename:string; mimeType:string; note:string; fileUrl:string; evidenceType: 'INGREDIENT_RECEIPT' | 'FINISHED_MEAL';
 }
 export interface ChefOrderDetail {
-  order:ChefOrder; history:ChefHistory[]; receipts:ChefReceipt[];
+  order:ChefOrder; history:ChefHistory[]; receipts:ChefReceipt[]; reservedUntil?:string|null;
 }

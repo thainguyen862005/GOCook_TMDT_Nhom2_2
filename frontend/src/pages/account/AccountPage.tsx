@@ -1,3 +1,4 @@
+import { PasswordInput } from '../../components/common/PasswordInput';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { userClient } from '../../clients/userClient';
@@ -129,7 +130,7 @@ export function AccountPage() {
         <div className="account-section-heading"><div><p className="eyebrow">Hồ sơ cá nhân</p><h2>Thông tin của bạn</h2><p className="muted">Thông tin liên hệ được dùng khi đặt lịch nấu tại nhà.</p></div></div>
         <form className="stack" onSubmit={save}>
           <section className="card stack account-profile-card">
-            <div className="row account-identity">
+            <div className="row account-identity account-info-block">
               {profile?.avatarUrl ? <img className="avatar large" src={profile.avatarUrl} alt="Ảnh đại diện hiện tại" />
                 : <span className="avatar large">{initials(profile?.username)}</span>}
               <div>
@@ -156,7 +157,7 @@ export function AccountPage() {
               <input type="tel" maxLength={20} autoComplete="tel" value={phone} placeholder="0901234567"
                 onChange={(event) => setPhone(event.target.value)} />
             </label>
-            <label className="field">Địa chỉ mặc định (không bắt buộc)
+            <label className="field account-info-block">Địa chỉ mặc định (không bắt buộc)
               <textarea maxLength={500} value={defaultAddress} autoComplete="street-address"
                 onChange={(event) => setDefaultAddress(event.target.value)} />
             </label>
@@ -196,15 +197,15 @@ export function AccountPage() {
             <h3>{profile?.passwordLoginEnabled === false ? 'Tạo mật khẩu đăng nhập thủ công' : 'Đổi mật khẩu'}</h3>
             <Notice message={passwordMessage} />
             {profile?.passwordLoginEnabled !== false && <label className="field">Mật khẩu hiện tại
-              <input type="password" autoComplete="current-password" required value={passwords.current}
+              <PasswordInput autoComplete="current-password" required value={passwords.current}
                 onChange={(e) => setPasswords({ ...passwords, current: e.target.value })} />
             </label>}
             <label className="field">Mật khẩu mới (12–128 ký tự)
-              <input type="password" minLength={12} maxLength={128} autoComplete="new-password" required value={passwords.next}
+              <PasswordInput minLength={12} maxLength={128} autoComplete="new-password" required value={passwords.next}
                 onChange={(e) => setPasswords({ ...passwords, next: e.target.value })} />
             </label>
             <label className="field">Nhập lại mật khẩu mới
-              <input type="password" minLength={12} maxLength={128} autoComplete="new-password" required value={passwords.confirm}
+              <PasswordInput minLength={12} maxLength={128} autoComplete="new-password" required value={passwords.confirm}
                 onChange={(e) => setPasswords({ ...passwords, confirm: e.target.value })} />
             </label>
             <button className="btn secondary" disabled={passwordBusy}>{passwordBusy ? 'Đang lưu...' : profile?.passwordLoginEnabled === false ? 'Tạo mật khẩu' : 'Đổi mật khẩu'}</button>

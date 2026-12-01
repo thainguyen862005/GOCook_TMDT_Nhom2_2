@@ -31,6 +31,7 @@ import com.james.LMS.service.PaymentGateway;
 import com.james.LMS.service.PaymentGateway.GatewayTransaction;
 import com.james.LMS.service.PaymentGateway.PaymentRequest;
 import com.james.LMS.service.PaymentService;
+import com.james.LMS.seller.orders.ChefScheduleCoverage;
 import com.james.LMS.voucher.VoucherService;
 import java.math.BigDecimal;
 import java.security.SecureRandom;
@@ -110,6 +111,23 @@ public class PaymentServiceImpl implements PaymentService {
                 "Thời gian nấu phải ở tương lai.");
           }
 
+          LocalDateTime reservedEnd = request.scheduledAt().plusMinutes(ChefScheduleCoverage.RESERVED_MINUTES);
+          if (users.lockScheduleOwner(product.getSellerId()).isEmpty()
+              || !Boolean.TRUE.equals(jdbc.queryForObject("""
+                  SELECT EXISTS(SELECT 1 FROM chef_profiles WHERE user_id=? AND is_active=true AND is_verified=true)
+                  """, Boolean.class, product.getSellerId()))) {
+            throw new PaymentException(HttpStatus.CONFLICT, ErrorCode.PAYMENT_ORDER_NOT_PAYABLE,
+                "Đầu bếp không còn hoạt động hoặc chưa được duyệt. Vui lòng chọn thực đơn khác.");
+          }
+          if (!ChefScheduleCoverage.isCovered(jdbc, product.getSellerId(), request.scheduledAt(), reservedEnd)) {
+            throw new PaymentException(HttpStatus.CONFLICT, ErrorCode.PAYMENT_INVALID_SCHEDULE,
+                "Đầu bếp chưa mở đủ 3 giờ liên tục từ giờ bạn chọn. Vui lòng chọn giờ hoặc ngày khác.");
+          }
+          // Recheck after waiting for the Chef lock.
+          if (!request.scheduledAt().isAfter(LocalDateTime.now(PaymentGateway.GATEWAY_ZONE))) {
+            throw new PaymentException(HttpStatus.BAD_REQUEST, ErrorCode.PAYMENT_INVALID_SCHEDULE,
+                "Thời gian nấu phải ở tương lai.");
+          }
           String orderCode = newOrderCode(now);
 
           CookOrder order =
@@ -151,7 +169,7 @@ public class PaymentServiceImpl implements PaymentService {
                 VALUES (?,?,?,?, 'ACTIVE')
                 """, order.getId(), product.getSellerId(),
                 Timestamp.valueOf(request.scheduledAt()),
-                Timestamp.valueOf(request.scheduledAt().plusHours(3)));
+                Timestamp.valueOf(reservedEnd));
           } catch (DataIntegrityViolationException ex) {
             throw new PaymentException(HttpStatus.CONFLICT, ErrorCode.PAYMENT_INVALID_SCHEDULE,
                 "Đầu bếp đã có lịch vào giờ này. Vui lòng chọn ngày hoặc khung giờ khác.");

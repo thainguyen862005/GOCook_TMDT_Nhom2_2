@@ -3,6 +3,8 @@ package com.james.LMS.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -76,6 +78,7 @@ class PaymentServiceTest {
   final PaymentProperties properties = properties();
   final VoucherService vouchers = mock(VoucherService.class);
   final PendingOrderRepository pendingOrders = mock(PendingOrderRepository.class);
+  final org.springframework.jdbc.core.JdbcTemplate jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
   final PaymentService service =
       new PaymentServiceImpl(
           orders,
@@ -90,9 +93,13 @@ class PaymentServiceTest {
           vouchers,
           pendingOrders,
           mock(com.james.LMS.notification.NotificationService.class),
-          mock(org.springframework.jdbc.core.JdbcTemplate.class));
+          jdbc);
 
   PaymentServiceTest() {
+    when(users.lockScheduleOwner(CHEF)).thenReturn(Optional.of(User.builder().username("Chef").build()));
+    when(jdbc.queryForObject(contains("SELECT EXISTS(SELECT 1 FROM chef_profiles"),eq(Boolean.class),eq(CHEF))).thenReturn(true);
+    when(jdbc.queryForObject(contains("WITH requested AS"),eq(Boolean.class),eq(CHEF),
+        any(java.sql.Timestamp.class),any(java.sql.Timestamp.class))).thenReturn(true);
     when(gateway.merchantCode()).thenReturn(TMN);
     when(payments.save(any(PaymentTransaction.class))).thenAnswer(call -> call.getArgument(0));
     when(orders.save(any(CookOrder.class))).thenAnswer(call -> call.getArgument(0));
@@ -957,6 +964,19 @@ class PaymentServiceTest {
             error ->
                 assertThat(error.getErrorCode()).isEqualTo(ErrorCode.PAYMENT_PRODUCT_UNAVAILABLE));
     verify(orders, never()).saveAndFlush(any());
+  }
+
+  @Test
+  void checkoutRejectsMissingCoverageBeforeCreatingOrderOrPayment() {
+    when(products.findById(11L)).thenReturn(Optional.of(product(ProductStatus.PUBLISHED)));
+    when(jdbc.queryForObject(contains("WITH requested AS"),eq(Boolean.class),eq(CHEF),
+        any(java.sql.Timestamp.class),any(java.sql.Timestamp.class))).thenReturn(false);
+    assertThatThrownBy(() -> service.checkout(CUSTOMER, "a@example.test", checkoutRequest(3, nextWeek()), "ip"))
+        .isInstanceOfSatisfying(PaymentException.class,
+            error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.PAYMENT_INVALID_SCHEDULE));
+    verify(orders, never()).saveAndFlush(any());
+    verify(payments, never()).save(any());
+    verify(gateway, never()).createPaymentUrl(any());
   }
 
   @Test

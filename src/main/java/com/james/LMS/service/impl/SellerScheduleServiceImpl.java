@@ -164,7 +164,7 @@ public class SellerScheduleServiceImpl implements SellerScheduleService {
             Timestamp.valueOf(end),
             Timestamp.valueOf(start));
     if (count != null && count > 0)
-      throw error(HttpStatus.CONFLICT, "Khung giờ có đơn đã nhận, không thể đóng hoặc xóa.");
+      throw error(HttpStatus.CONFLICT, "Khung giờ đang giữ chỗ cho đơn, không thể đóng hoặc xóa.");
   }
 
   private SellerScheduleException error(HttpStatus status, String message) {

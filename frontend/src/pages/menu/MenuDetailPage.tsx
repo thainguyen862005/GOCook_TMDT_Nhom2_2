@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { isFutureMealSchedule, vietnamToday } from '../../constants/mealTimes';
 import { Link, useSearchParams } from 'react-router-dom';
 import { menuClient } from '../../clients/menuClient';
 import { publicContentClient } from '../../clients/publicContentClient';
@@ -30,7 +31,7 @@ function MenuDetail({ id }: { id: string | null }) {
   const [error, setError] = useState('');
   const [guests, setGuests] = useState<number | null>(null);
   const [date, setDate] = useState('');
-  const [time, setTime] = useState('18:30');
+  const [time, setTime] = useState('');
   const { profile, isAdmin, isSeller } = useAuth();
   const [cartBusy,setCartBusy]=useState(false);
   const [cartNotice,setCartNotice]=useState('');
@@ -97,12 +98,11 @@ function MenuDetail({ id }: { id: string | null }) {
   const selectedGuests = guests ?? data.minGuests;
   const validGuests = Number.isInteger(selectedGuests) && selectedGuests >= data.minGuests && selectedGuests <= data.maxGuests;
   const unitPrice = Number(data.unitPrice).toLocaleString('vi-VN');
-  const today = new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+  const today = vietnamToday();
   const checkoutParams = new URLSearchParams({ productId: String(data.id), guests: String(selectedGuests), date, time });
   const requestParams = new URLSearchParams({menuId:String(data.id),guests:String(selectedGuests),date,time,area:serviceArea.trim()});
   if (bookingMode==='choose' && selectedChef) requestParams.set('chefId',String(selectedChef));
-  const requestedStart = date && time ? new Date(`${date}T${time}:00`).getTime() : NaN;
-  const canContinue = validGuests && date >= today && Number.isFinite(requestedStart) && requestedStart > Date.now();
+  const canContinue = validGuests && date >= today && isFutureMealSchedule(date, time);
   async function addToCart() {
     if (!data || cartBusy || !validGuests) return;
     setCartBusy(true);setCartNotice('');
@@ -206,12 +206,10 @@ function MenuDetail({ id }: { id: string | null }) {
                 <input id={'cook-date'} name={'cook-date'} type={'date'} value={date} min={today} onChange={event => setDate(event.target.value)} required />
               </label>
               <label className={'field'} htmlFor={'cook-slot'}>
-                {'Khung giờ'}
-                <select id={'cook-slot'} name={'cook-slot'} value={time} onChange={event => setTime(event.target.value)}>
-                  <option value="18:30">{'Bữa tối · 18:30'}</option>
-                  <option value="11:30">{'Bữa trưa · 11:30'}</option>
-                </select>
+                Giờ bắt đầu nấu
+                <input id="cook-slot" name="cook-slot" type="time" step={60} value={time} onChange={event => setTime(event.target.value)} required />
               </label>
+                <p className="small muted">Cần đầu bếp mở đủ 3 giờ liên tục kể từ giờ bạn chọn. Hệ thống kiểm tra lịch trước khi tạo đơn.</p>
               <div className={'soft'}>
                 <div className={'summary-line'}>
                   <span>{`Khẩu phần · ${selectedGuests} người`}</span>

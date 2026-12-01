@@ -3,6 +3,8 @@ package com.james.LMS.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -15,6 +17,7 @@ import com.james.LMS.pricing.PricingProperties;
 import com.james.LMS.pricing.PricingService;
 import com.james.LMS.entity.PaymentTransaction;
 import com.james.LMS.entity.Product;
+import com.james.LMS.entity.User;
 import com.james.LMS.enums.ErrorCode;
 import com.james.LMS.enums.ProductStatus;
 import com.james.LMS.exception.PaymentException;
@@ -50,6 +53,7 @@ class PaymentCheckoutIdempotencyTest {
   final PaymentTransactionRepository payments = mock(PaymentTransactionRepository.class);
   final PaymentGateway gateway = mock(PaymentGateway.class);
   final VoucherService vouchers = mock(VoucherService.class);
+  final org.springframework.jdbc.core.JdbcTemplate jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
   final PaymentService service =
       new PaymentServiceImpl(
           orders,
@@ -64,12 +68,16 @@ class PaymentCheckoutIdempotencyTest {
           vouchers,
           mock(PendingOrderRepository.class),
           mock(com.james.LMS.notification.NotificationService.class),
-          mock(org.springframework.jdbc.core.JdbcTemplate.class));
+          jdbc);
 
   CookOrder savedOrder;
   PaymentTransaction savedPayment;
 
   PaymentCheckoutIdempotencyTest() {
+    when(users.lockScheduleOwner(CHEF)).thenReturn(Optional.of(User.builder().username("Chef").build()));
+    when(jdbc.queryForObject(contains("SELECT EXISTS(SELECT 1 FROM chef_profiles"),eq(Boolean.class),eq(CHEF))).thenReturn(true);
+    when(jdbc.queryForObject(contains("WITH requested AS"),eq(Boolean.class),eq(CHEF),
+        any(java.sql.Timestamp.class),any(java.sql.Timestamp.class))).thenReturn(true);
     when(products.findById(11L))
         .thenReturn(
             Optional.of(

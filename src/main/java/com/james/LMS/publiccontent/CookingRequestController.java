@@ -5,6 +5,7 @@ import com.james.LMS.notification.NotificationService;
 import org.springframework.transaction.support.TransactionTemplate;
 import com.james.LMS.media.ImageFileValidator;
 import com.james.LMS.service.CloudinaryService;
+import com.james.LMS.seller.orders.ChefScheduleCoverage;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
@@ -101,7 +102,12 @@ public class CookingRequestController {
     final String region = verifiedLocations.confirmCustomer(data.serviceArea(), data.address());
     final var cookingPoint = ServiceGeoArea.customer(region);
     final String foodStyle = chosenMenu == null ? data.cuisine() : String.valueOf(chosenMenu.get("category"));
-    final LocalTime mealHour = "Bữa trưa".equals(data.mealTime()) ? LocalTime.of(11,30) : LocalTime.of(18,30);
+    final LocalTime mealHour;
+    try {
+      mealHour = CookingSchedule.parseMealTime(data.mealTime());
+    } catch (IllegalArgumentException exception) {
+      throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage());
+    }
     final LocalDateTime begin = data.mealDate().atTime(mealHour);
     if (!begin.isAfter(LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh"))))
       throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST,"Ngày và giờ nấu phải ở tương lai.");
@@ -112,11 +118,12 @@ public class CookingRequestController {
             AND cp.verification_status='APPROVED' AND u.is_active=true
             AND NOT EXISTS (SELECT 1 FROM chef_bookings b WHERE b.chef_id=cp.user_id
               AND b.booking_status='ACTIVE' AND b.starts_at < :endTime AND b.ends_at > :startTime)
-          """,new MapSqlParameterSource("chef",targetChef)
+            AND %s
+          """.formatted(ChefScheduleCoverage.covers("cp.user_id", ":startTime", ":endTime")),new MapSqlParameterSource("chef",targetChef)
           .addValue("startTime",begin).addValue("endTime",begin.plusHours(3)));
       if (eligible.isEmpty() || !ServiceGeoArea.matches((String)eligible.get(0).get("chefArea"),region))
         throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST,
-          "Đầu bếp chưa được duyệt, ngoài bán kính phục vụ hoặc bận lịch này.");
+          "Đầu bếp chưa được duyệt, ngoài bán kính phục vụ, bận lịch hoặc chưa mở đủ 3 giờ liên tục.");
     }
     byte[] imageBytes = image == null || image.isEmpty() ? null : ImageFileValidator.validate(image);
     CloudinaryService.MenuImage uploaded = null;
@@ -137,7 +144,7 @@ public class CookingRequestController {
           .addValue("dishes", data.desiredDishes().trim()).addValue("cuisine", data.cuisine().trim())
           .addValue("adults", data.adults()).addValue("children", data.children())
           .addValue("avoid", data.avoid()).addValue("spice", data.spice())
-          .addValue("mealDate", data.mealDate()).addValue("mealTime", data.mealTime())
+          .addValue("mealDate", data.mealDate()).addValue("mealTime", mealHour.toString())
           .addValue("address", data.address().trim()).addValue("equipment", data.equipment())
           .addValue("budgetMin", data.budgetMin()).addValue("budgetMax", data.budgetMax())
           .addValue("image", uploadedUrl).addValue("chef",targetChef).addValue("menu",data.preferredMenuId()).addValue("area",region));
@@ -159,8 +166,9 @@ public class CookingRequestController {
             AND (CAST(:preferred AS BIGINT) IS NULL OR cp.user_id=:preferred)
             AND NOT EXISTS (SELECT 1 FROM chef_bookings b WHERE b.chef_id=cp.user_id
               AND b.booking_status='ACTIVE' AND b.starts_at < :endTime AND b.ends_at > :startTime)
+            AND %s
           ORDER BY cp.rating DESC,cp.user_id LIMIT 2000
-          """,new MapSqlParameterSource("preferred",targetChef).addValue("style","%"+foodStyle+"%")
+          """.replace("%s", ChefScheduleCoverage.covers("cp.user_id", ":startTime", ":endTime")),new MapSqlParameterSource("preferred",targetChef).addValue("style","%"+foodStyle+"%")
              .addValue("startTime",begin).addValue("endTime",begin.plusHours(3)));
       record Ranked(long chefId, int score, double km, double rating, String reason) {}
       var ranked = new java.util.ArrayList<Ranked>();

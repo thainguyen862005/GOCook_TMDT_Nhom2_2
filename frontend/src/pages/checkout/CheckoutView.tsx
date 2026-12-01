@@ -149,7 +149,7 @@ export function CheckoutView({ title }: { title: string }) {
                     />
                   </label>
                   <label className="field" htmlFor="order-date">
-                    Ngày dùng bữa
+                    Ngày nấu
                     <input
                       id="order-date"
                       name="order-date"
@@ -162,20 +162,18 @@ export function CheckoutView({ title }: { title: string }) {
                   </label>
                 </div>
                 <label className="field" htmlFor="order-time">
-                  Giờ dùng bữa
-                  <select
+                  Giờ bắt đầu nấu
+                  <input
                     id="order-time"
                     name="order-time"
+                    type="time"
+                    step={60}
                     value={form.time}
                     onChange={(event) => form.setTime(event.target.value)}
-                  >
-                    {checkout.times.map((slot) => (
-                      <option key={slot} value={slot}>
-                        {slot}
-                      </option>
-                    ))}
-                  </select>
+                    required
+                  />
                 </label>
+                <p className="small muted">Cần đầu bếp mở đủ 3 giờ liên tục kể từ giờ bạn chọn. Hệ thống kiểm tra lịch trước khi tạo đơn.</p>
                 <label className="field" htmlFor="allergies">
                   Khẩu vị & dị ứng thực phẩm
                   <textarea

@@ -101,21 +101,21 @@ export function OrderDetailPage() {
       </div>
       <Notice message={message} />
       {loading ? <Loading /> : order ? (
-        <div className="split">
+        <div className="split account-order-detail">
           <section className="card stack">
-            <div className="between">
+            <div className="between order-info-block">
               <h2>{order.productName}</h2>
               <span className={`badge ${statusClass(order.status)}`}>
                 {ORDER_LABEL[order.status] || order.status}
               </span>
             </div>
-            <p><strong>Mã đơn:</strong> {order.orderCode}</p>
+            <div className="order-info-block stack-sm"><p><strong>Mã đơn:</strong> {order.orderCode}</p>
             <p><strong>Đầu bếp:</strong> {order.chefName || 'Đang cập nhật'}</p>
             <p><strong>Số khách:</strong> {order.guestCount} người</p>
-            <p><strong>Ngày đặt:</strong> {dateTime(order.createdAt)}</p>
+            </div><div className="order-info-block stack-sm"><p><strong>Ngày đặt:</strong> {dateTime(order.createdAt)}</p>
             <p><strong>Lịch phục vụ:</strong> {dateTime(order.scheduledAt)}</p>
             <p><strong>Địa chỉ nấu:</strong> {order.serviceAddress || 'Chưa có thông tin'}</p>
-            <p><strong>Ghi chú:</strong> {order.customerNote || 'Không có'}</p>
+            <p><strong>Ghi chú:</strong> {order.customerNote || 'Không có'}</p></div>
             {order.status === 'PENDING' && order.escrowStatus !== 'HELD' && <PendingPayment orderCode={order.orderCode} />}
             {order.status === 'PENDING' && order.escrowStatus === 'HELD' && <p className="notice">VNPay đã xác nhận và tiền đang được tạm giữ. Đang chờ Chef nhận đơn.</p>}
           <section className="stack quality-customer-evidence">

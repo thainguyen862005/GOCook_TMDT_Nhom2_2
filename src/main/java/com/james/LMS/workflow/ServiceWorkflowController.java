@@ -6,7 +6,6 @@ import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +13,8 @@ import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import com.james.LMS.notification.NotificationService;
 import com.james.LMS.publiccontent.ServiceGeoArea;
+import com.james.LMS.publiccontent.CookingSchedule;
+import com.james.LMS.seller.orders.ChefScheduleCoverage;
 import com.james.LMS.publiccontent.VerifiedLocationService;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -89,7 +90,7 @@ public class ServiceWorkflowController {
   @PreAuthorize("isAuthenticated()")
   public List<Map<String,Object>> customerRequests(@AuthenticationPrincipal SecurityUserDetails actor) {
     return db.queryForList("""
-      SELECT r.id, r.customer_id AS "customerId",r.request_code AS "requestCode",r.desired_dishes AS "desiredDishes",r.meal_date AS "mealDate",
+      SELECT r.id, r.customer_id AS "customerId",r.request_code AS "requestCode",r.desired_dishes AS "desiredDishes",r.meal_date AS "mealDate",r.meal_time AS "mealTime",
         r.status,r.budget_max AS "budgetMax",r.accepted_order_id AS "acceptedOrderId",
         (SELECT o.order_code FROM orders o WHERE o.id=r.accepted_order_id) AS "acceptedOrderCode",
         (SELECT o.status FROM orders o WHERE o.id=r.accepted_order_id) AS "acceptedOrderStatus",
@@ -143,13 +144,23 @@ public class ServiceWorkflowController {
     """,args("chef",actor.getId()));
   }
 
+  private LocalDateTime requestStart(Map<String,Object> r) {
+    try {
+      return day(r.get("mealDate")).atTime(CookingSchedule.parseMealTime((String)r.get("mealTime")));
+    } catch (IllegalArgumentException exception) {
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "Yêu cầu có giờ nấu không hợp lệ.");
+    }
+  }
+
   @PostMapping("/api/chef/cooking-requests/{id}/offers")
   @PreAuthorize("hasAuthority('ROLE_INSTRUCTOR')")
   @Transactional
   public Map<String,Object> quote(@AuthenticationPrincipal SecurityUserDetails actor,@PathVariable long id,
       @Valid @RequestBody OfferInput body) {
     var r=requestLocked(id);
-    if ("CLOSED".equals(r.get("status")) || day(r.get("mealDate")).isBefore(LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"))))
+    LocalDateTime starts=requestStart(r);
+    if ("CLOSED".equals(r.get("status")) || r.get("acceptedOrderId") != null ||
+        !starts.isAfter(LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh"))))
       throw new ResponseStatusException(HttpStatus.CONFLICT,"Yêu cầu đã đóng hoặc đã quá ngày phục vụ.");
     requireParticipant(actor,id);
     if (db.queryForList("""
@@ -158,6 +169,7 @@ public class ServiceWorkflowController {
           AND cp.verification_status='APPROVED' AND u.is_active=true
         """,args("id",actor.getId())).isEmpty())
       throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Hồ sơ đầu bếp chưa được phê duyệt.");
+    requireOpenChef(actor.getId(), starts);
     if (body.price().stripTrailingZeros().scale()>0)
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Giá báo phải là số VND nguyên, không có phần lẻ.");
     var p=args("id",id,"chef",actor.getId(),"price",body.price(),"dishes",body.dishes().trim(),"note",body.note());
@@ -199,9 +211,9 @@ public class ServiceWorkflowController {
     if (offers.isEmpty() || !"SENT".equals(offers.get(0).get("status")))
       throw new ResponseStatusException(HttpStatus.CONFLICT,"Báo giá không còn hợp lệ.");
     var o=offers.get(0);
-    LocalTime time="Bữa trưa".equals(r.get("mealTime"))?LocalTime.of(11,30):LocalTime.of(18,30);
-    LocalDateTime starts=day(r.get("mealDate")).atTime(time);
+    LocalDateTime starts=requestStart(r);
     if (!starts.isAfter(LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh")))) throw new ResponseStatusException(HttpStatus.CONFLICT,"Giờ phục vụ đã qua.");
+    requireOpenChef(((Number)o.get("chef_id")).longValue(), starts);
     String code="GC-"+UUID.randomUUID().toString().replace("-","").substring(0,16).toUpperCase();
     var user=db.queryForMap("SELECT username,email,phone FROM users WHERE id=:id",args("id",actor.getId()));
     var orderArgs=args("code",code,"customer",actor.getId(),"name",user.get("username"),
@@ -246,6 +258,19 @@ public class ServiceWorkflowController {
       "/admin/order-detail?id="+orderId);
     return Map.of("orderId",orderId,"orderCode",code);
   }
+  // Same owner lock as schedule edits and fixed-menu checkout. Keep the DB exclusion constraint.
+  private void requireOpenChef(long chef, LocalDateTime starts) {
+    if (db.queryForList("SELECT id FROM users WHERE id=:chef AND is_active=true FOR UPDATE",args("chef",chef)).isEmpty()
+        || !starts.isAfter(LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh")))
+        || !ChefScheduleCoverage.isCovered(db.getJdbcTemplate(),chef,starts,starts.plusMinutes(ChefScheduleCoverage.RESERVED_MINUTES)))
+      throw new ResponseStatusException(HttpStatus.CONFLICT,"Đầu bếp chưa mở đủ 3 giờ liên tục hoặc giờ nấu đã qua.");
+    if (!db.queryForList("""
+        SELECT 1 FROM chef_bookings WHERE chef_id=:chef AND booking_status='ACTIVE'
+          AND starts_at < :endTime AND ends_at > :startTime
+        """,args("chef",chef,"startTime",starts,"endTime",starts.plusMinutes(ChefScheduleCoverage.RESERVED_MINUTES))).isEmpty())
+      throw new ResponseStatusException(HttpStatus.CONFLICT,"Đầu bếp đã có lịch trong khung giờ này.");
+  }
+
   private Map<String,Object> requestLocked(long id) {
     var rows=db.queryForList("SELECT r.*,r.customer_id AS \"customerId\",r.accepted_order_id AS \"acceptedOrderId\",r.meal_date AS \"mealDate\",r.meal_time AS \"mealTime\",r.kitchen_address AS address,r.avoid_ingredients AS avoid,r.preferred_menu_id AS \"preferredMenuId\" FROM public_cooking_requests r WHERE id=:id FOR UPDATE",args("id",id));
     if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Không tìm thấy yêu cầu.");
@@ -260,17 +285,21 @@ public class ServiceWorkflowController {
     if ("CLOSED".equals(r.get("status"))) throw new ResponseStatusException(HttpStatus.CONFLICT,"Yêu cầu đã đóng.");
     String requestArea = String.valueOf(r.get("requested_area"));
     ServiceGeoArea.customer(requestArea); // reject old province-only requests, never guess distance
+    LocalDateTime starts=requestStart(r);
+    if (!starts.isAfter(LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh"))))
+      throw new ResponseStatusException(HttpStatus.CONFLICT,"Giờ phục vụ đã qua.");
     var eligible=db.queryForList("""
       SELECT cp.service_area AS "chefArea" FROM chef_profiles cp JOIN users u ON u.id=cp.user_id
       WHERE cp.user_id=:chef AND cp.is_active=true AND cp.is_verified=true
         AND cp.verification_status='APPROVED' AND u.is_active=true
         AND NOT EXISTS (SELECT 1 FROM chef_bookings b WHERE b.chef_id=cp.user_id
              AND b.booking_status='ACTIVE' AND b.starts_at < :endTime AND b.ends_at > :startTime)
-    """,args("chef",input.chefId(),
-          "startTime",day(r.get("mealDate")).atTime("Bữa trưa".equals(r.get("mealTime")) ? LocalTime.of(11,30) : LocalTime.of(18,30)),
-          "endTime",day(r.get("mealDate")).atTime("Bữa trưa".equals(r.get("mealTime")) ? LocalTime.of(14,30) : LocalTime.of(21,30))));
+        AND %s
+    """.formatted(ChefScheduleCoverage.covers("cp.user_id", ":startTime", ":endTime")),args("chef",input.chefId(),
+          "startTime",starts,
+          "endTime",starts.plusHours(3)));
     if (eligible.isEmpty() || !ServiceGeoArea.matches((String)eligible.get(0).get("chefArea"),requestArea))
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Đầu bếp chưa được duyệt, ngoài bán kính phục vụ hoặc bận lịch.");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Đầu bếp chưa được duyệt, ngoài bán kính phục vụ, bận lịch hoặc chưa mở đủ 3 giờ liên tục.");
     db.update("""
       INSERT INTO cooking_request_matches(request_id,chef_id,match_score,match_reason)
       VALUES (:id,:chef,100,'Admin đã chỉ định') ON CONFLICT (request_id,chef_id) DO NOTHING

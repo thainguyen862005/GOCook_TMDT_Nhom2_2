@@ -12,6 +12,7 @@ import {
   canManageSlot,
   nextStartTime,
   vietnamNow,
+  minuteOfDay, minuteLabel, missingRanges, rangesOverlap, bookingDayRange,
 } from "../../util/scheduleTime";
 
 function dayOffset(date: string, count: number) {
@@ -56,8 +57,9 @@ export function SellerSchedulePage() {
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const [reload, setReload] = useState(0);
-  const [start, setStart] = useState("09:00");
-  const [end, setEnd] = useState("12:00");
+  const [start, setStart] = useState(() => nextStartTime(date, vietnamNow()) ?? "09:00");
+  const [end, setEnd] = useState(() => minuteLabel(Math.min(1439, minuteOfDay(nextStartTime(date, vietnamNow()) ?? "09:00") + 180)));
+  const formRef = useRef<HTMLFormElement>(null);
   const [available, setAvailable] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -92,13 +94,28 @@ export function SellerSchedulePage() {
   }, [notice]);
   const ready = !loading && loadedDate === date && data !== null;
   const pastDay = date < now.slice(0, 10);
-  const canCreate = canManageSlot(date, "23:59", now);
+  const canCreate = canManageSlot(date, "23:58", now);
   const daySlots = ready
     ? data.slots.filter((slot) => slot.serviceDate === date)
     : [];
   const bookings = ready
     ? data.bookings.filter((b) => overlapsDay(b.startsAt, b.endsAt, date))
     : [];
+  const slotRanges = daySlots.map(slot => ({start:minuteOfDay(slot.startTime),end:minuteOfDay(slot.endTime),available:slot.available,id:slot.id}));
+  const openRanges = slotRanges.filter(slot => slot.available);
+  const bookingRanges = bookings.map(booking => bookingDayRange(booking.startsAt,booking.endsAt,date));
+  const blockedSlot = (slot: SellerSlot) => bookingRanges.some(range => rangesOverlap(range,{start:minuteOfDay(slot.startTime),end:minuteOfDay(slot.endTime)}));
+  const formRange = {start:minuteOfDay(start),end:minuteOfDay(end)};
+  const formProblem = !start || !end ? "Chọn đầy đủ giờ bắt đầu và kết thúc."
+    : !canManageSlot(date,start,now) ? "Giờ bắt đầu phải sau thời điểm hiện tại."
+    : start >= end ? "Giờ kết thúc phải sau giờ bắt đầu trong cùng ngày."
+    : slotRanges.some(slot=>rangesOverlap(slot,formRange)) ? "Trùng với khung giờ đã thiết lập. Khung liền nhau được phép."
+    : !available && bookingRanges.some(range=>rangesOverlap(range,formRange)) ? "Không thể đóng giờ đang giữ chỗ cho đơn."
+    : "";
+  function fillGap(startMinute:number,endMinute:number) {
+    setStart(minuteLabel(startMinute)); setEnd(minuteLabel(endMinute)); setAvailable(true);
+    setError(""); formRef.current?.scrollIntoView({behavior:"smooth",block:"center"});
+  }
   async function action(callback: () => Promise<unknown>, message: string) {
     if (pending.current || !ready) return;
     pending.current = true;
@@ -120,7 +137,11 @@ export function SellerSchedulePage() {
     }
   }
   function navigateDay(value: string) {
-    if (!busy && validDate(value)) setParams({ date: value });
+    if (!busy && validDate(value)) {
+      const suggested=nextStartTime(value,vietnamNow()) ?? "09:00";
+      setStart(suggested); setEnd(minuteLabel(Math.min(1439,minuteOfDay(suggested)+180)));
+      setParams({ date: value });
+    }
   }
   function toggle(slot: SellerSlot) {
     if (!canManageSlot(slot.serviceDate, slot.startTime)) {
@@ -140,7 +161,7 @@ export function SellerSchedulePage() {
       <div className="chef-demo-banner">
         <strong>Lịch phục vụ · Giờ Việt Nam</strong>
         <span>
-          Lịch được lưu cho tài khoản của bạn. Khung giờ liền nhau được phép.
+          Lịch được lưu cho tài khoản của bạn. Các khung mở liền nhau được tính chung khi nhận đơn.
         </span>
       </div>
       {notice && (
@@ -229,7 +250,7 @@ export function SellerSchedulePage() {
                     {!ready
                       ? "—"
                       : count
-                        ? `${count} lịch đã nhận`
+                        ? `${count} lịch giữ chỗ`
                         : open
                           ? "Đang mở lịch"
                           : "Chưa mở lịch"}
@@ -257,13 +278,28 @@ export function SellerSchedulePage() {
           </button>
         </div>
       )}
-      <div className="chef-detail-grid">
+      {ready && <section className="card stack schedule-overview">
+        <div className="between"><div><p className="eyebrow">Tổng quan theo ngày</p><h2>{displayDate(date)}</h2></div><span className="badge gray">Giờ Việt Nam · {now.slice(11,16)}</span></div>
+        <div className="schedule-metrics">
+          <div><span>Khung mở trong ngày</span><strong>{openRanges.length}</strong></div>
+          <div><span>Khung đã đóng</span><strong>{slotRanges.length-openRanges.length}</strong></div>
+          <div><span>Đơn giữ lịch</span><strong>{bookings.length}</strong></div>
+        </div>
+        <div className="schedule-timeline" aria-label="Lịch theo giờ trong ngày">
+          <div className="schedule-axis">{[0,360,720,1080,1440].map(m=><span key={m} style={{left:`${m/14.4}%`}}>{minuteLabel(m)}</span>)}</div>
+          <div className="schedule-track" aria-label="Khung giờ mở và đóng">{slotRanges.map(slot=><span key={slot.id} className={slot.available?"schedule-bar open":"schedule-bar closed"} style={{left:`${slot.start/14.4}%`,width:`${(slot.end-slot.start)/14.4}%`}} title={`${minuteLabel(slot.start)}–${minuteLabel(slot.end)} · ${slot.available?"Mở":"Đóng"}`}/>)}</div>
+          <div className="schedule-track" aria-label="Lịch giữ chỗ">{bookingRanges.map((range,i)=><span key={bookings[i].id} className="schedule-bar reserved" style={{left:`${range.start/14.4}%`,width:`${(range.end-range.start)/14.4}%`}} title={`Đơn #${bookings[i].orderId}`}/>)}</div>
+        </div>
+        <div className="schedule-legend"><span><i className="open"/> Mở nhận nấu</span><span><i className="closed"/> Đóng</span><span><i className="reserved"/> Giữ chỗ</span></div>
+      </section>}
+      <div className="chef-detail-grid schedule-editor">
         <section className="card stack">
           <div>
             <p className="eyebrow">Khung giờ nhận nấu</p>
             <h2>Thiết lập lịch</h2>
           </div>
           <form
+            ref={formRef}
             className="stack-sm"
             onSubmit={(event) => {
               event.preventDefault();
@@ -277,6 +313,7 @@ export function SellerSchedulePage() {
                 setError("Giờ kết thúc phải sau giờ bắt đầu trong cùng ngày.");
                 return;
               }
+              if (formProblem) {setError(formProblem);return;}
               void action(
                 () =>
                   sellerScheduleClient.create({
@@ -309,7 +346,7 @@ export function SellerSchedulePage() {
               </p>
             )}
             <fieldset
-              className="stack-sm"
+              className="stack-sm schedule-fieldset"
               disabled={busy || !ready || !canCreate}
             >
               <div className="grid grid-2">
@@ -335,7 +372,8 @@ export function SellerSchedulePage() {
                   />
                 </label>
               </div>
-              <label className="row">
+              <div className="schedule-duration"><strong>{start && end ? `${start} – ${end}` : "Chưa chọn giờ"}</strong><span>{start && end && start < end ? `${Math.floor((formRange.end-formRange.start)/60)} giờ ${(formRange.end-formRange.start)%60} phút` : ""}</span></div>
+              <label className="row schedule-toggle">
                 <input
                   type="checkbox"
                   checked={available}
@@ -343,27 +381,28 @@ export function SellerSchedulePage() {
                 />{" "}
                 Nhận đơn trong khung giờ này
               </label>
-              <button className="btn">
+              {formProblem && canCreate && ready && <p className="small schedule-validation" role="status">{formProblem}</p>}
+              <button className="btn" disabled={Boolean(formProblem)}>
                 {busy ? "Đang lưu..." : "Lưu khung giờ"}
               </button>
             </fieldset>
             <p className="small muted">
               Chỉ tạo lịch có giờ bắt đầu sau hiện tại theo giờ Việt Nam. Không
               tạo khung chồng lên lịch đã có. Muốn đổi giờ, xóa khung chưa có
-              đơn rồi tạo lại. Khung có đơn đã nhận không thể đóng hoặc xóa.
+              đơn rồi tạo lại. Khung đang giữ chỗ cho đơn không thể đóng hoặc xóa (kể cả đơn chờ thanh toán).
             </p>
           </form>
         </section>
         <section className="card stack">
           <h2>Khung giờ ngày {displayDate(date)}</h2>
-          {daySlots.map((slot) => (
-            <article className="soft stack-sm" key={slot.id}>
+          {[...daySlots].sort((a,b)=>a.startTime.localeCompare(b.startTime)).map((slot) => (
+            <article className={`schedule-slot stack-sm ${slot.available?"open":"closed"}`} key={slot.id}>
               <div className="between">
                 <strong>
                   {slot.startTime.slice(0, 5)}–{slot.endTime.slice(0, 5)}
                 </strong>
                 <span className={`badge ${slot.available ? "" : "gray"}`}>
-                  {slot.available ? "Mở nhận nấu" : "Đóng nhận nấu"}
+                  {`${date}T${slot.endTime.length===5?`${slot.endTime}:00`:slot.endTime}` <= now ? "Đã qua" : slot.available ? "Mở nhận nấu" : "Đóng nhận nấu"}
                 </span>
               </div>
               <div className="row">
@@ -372,7 +411,7 @@ export function SellerSchedulePage() {
                   disabled={
                     busy ||
                     !ready ||
-                    !canManageSlot(slot.serviceDate, slot.startTime, now)
+                    !canManageSlot(slot.serviceDate, slot.startTime, now) || (slot.available && blockedSlot(slot))
                   }
                   onClick={() => toggle(slot)}
                 >
@@ -383,13 +422,14 @@ export function SellerSchedulePage() {
                   disabled={
                     busy ||
                     !ready ||
-                    !canManageSlot(slot.serviceDate, slot.startTime, now)
+                    !canManageSlot(slot.serviceDate, slot.startTime, now) || blockedSlot(slot)
                   }
                   onClick={() => setRemoveId(slot.id)}
                 >
                   Xóa
                 </button>
               </div>
+              {blockedSlot(slot) && <p className="small schedule-locked">Có đơn giữ chỗ · Không thể đóng hoặc xóa</p>}
               {!canManageSlot(slot.serviceDate, slot.startTime, now) && (
                 <p className="small muted">Khung giờ đã bắt đầu · Chỉ xem</p>
               )}
@@ -401,7 +441,7 @@ export function SellerSchedulePage() {
                     disabled={
                       busy ||
                       !ready ||
-                      !canManageSlot(slot.serviceDate, slot.startTime, now)
+                      !canManageSlot(slot.serviceDate, slot.startTime, now) || blockedSlot(slot)
                     }
                     onClick={() =>
                       void action(
@@ -437,19 +477,31 @@ export function SellerSchedulePage() {
             {ready ? `${bookings.length} đơn` : "—"}
           </span>
         </div>
-        {bookings.map((booking) => (
-          <article className="chef-booking" key={booking.id}>
+        {bookings.map((booking) => {
+          const range=bookingDayRange(booking.startsAt,booking.endsAt,date);
+          const missing=missingRanges(range,openRanges);
+          return <article className="chef-booking schedule-booking" key={booking.id}>
+            <div className="stack-sm"><div className="between">
             <span className="chef-time">
               {displayDate(booking.startsAt.slice(0, 10))}{" "}
               {booking.startsAt.slice(11, 16)} —{" "}
               {displayDate(booking.endsAt.slice(0, 10))}{" "}
               {booking.endsAt.slice(11, 16)}
             </span>
-            <strong>Đơn #{booking.orderId}</strong>
-            <span className="badge gold">Giữ lịch (xem trạng thái tiền trong đơn)</span>
-            <Link className="btn secondary sm" to={`/seller/order-detail?id=${booking.orderId}`}>Kiểm tra đơn</Link>
-          </article>
-        ))}
+            <strong>Đơn #{booking.orderId}</strong></div>
+            <span className="badge gold">Giữ lịch · Kiểm tra thanh toán trong đơn</span>
+            {booking.startsAt <= now && <p className="small muted">Giờ bắt đầu đã qua. Không thể nhận mới nếu đơn vẫn đang chờ nhận.</p>}
+            {missing.length ? <div className="schedule-gap stack-sm"><strong>Chưa mở đủ lịch trong ngày này</strong>
+              {missing.map(gap=>{
+                const blocked=slotRanges.some(slot=>rangesOverlap(slot,gap));
+                const canFill=!blocked && gap.end<=1439 && canManageSlot(date,minuteLabel(gap.start),now) && gap.start<gap.end;
+                return <div key={gap.start} className="between"><span>{minuteLabel(gap.start)} – {minuteLabel(gap.end)}</span>
+                  {canFill ? <button type="button" className="btn secondary sm" disabled={busy} onClick={()=>fillGap(gap.start,gap.end)}>Điền giờ còn thiếu</button>
+                    : <span className="small muted">{blocked?"Kiểm tra khung đã đóng":gap.end>1439?"Vượt giới hạn trong ngày":"Đã bắt đầu / quá giờ"}</span>}</div>;
+              })}</div> : <p className="small schedule-covered">Đủ khung giờ mở trong ngày này</p>}
+            <Link className="btn secondary sm" to={`/seller/order-detail?id=${booking.orderId}`}>Kiểm tra đơn</Link></div>
+          </article>;
+        })}
         {ready && !bookings.length && (
           <p className="muted">Chưa có lịch giữ chỗ trong ngày này.</p>
         )}

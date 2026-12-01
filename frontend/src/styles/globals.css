@@ -714,3 +714,18 @@ button.text-link:disabled { opacity: .55; cursor: not-allowed; }
   .home-menu-card-footer .btn { width: auto; }
   .header-actions { gap: 4px; }
 }
+
+.password-input { position: relative; display: block; width: 100%; }
+.password-input input { width: 100%; padding-right: 76px; }
+.password-toggle { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); border: 0; background: transparent; color: var(--brand); padding: 6px 8px; cursor: pointer; font: inherit; }
+.password-toggle:focus-visible { outline: 2px solid var(--brand); border-radius: 4px; }
+.admin-workspace .card, .chef-preview .card, .account-workspace .card,
+.account-order-detail > .card { border: 1px solid #b9c7b1; }
+.chef-preview .chef-main .soft, .account-order-detail .order-info-block { border: 1px solid #cbd5c5; border-radius: 10px; padding: 14px; }
+.account-order-detail .order-info-block p { margin: 0; }
+.admin-revenue-chart .chart-col .bar { flex-shrink: 1; }
+
+.account-profile-card .account-info-block { border: 1px solid #cbd5c5; border-radius: 10px; padding: 14px; }
+.chef-preview .chef-summary-strip > div, .chef-preview .chef-day { border-color: #b9c7b1; }
+.admin-revenue-chart .chart-col { display: grid; grid-template-rows: 18px minmax(0, 1fr) 22px; justify-items: center; align-items: end; }
+.admin-revenue-chart .chart-col .bar { min-height: 0; }

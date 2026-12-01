@@ -1,3 +1,4 @@
+import { isFutureMealSchedule, normalizeMealTime, vietnamToday } from '../../constants/mealTimes';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { menuClient } from '../../clients/menuClient';
@@ -10,8 +11,6 @@ import { useAuth } from '../auth/useAuth';
 import { rememberCheckout } from './checkoutRetry';
 import { cartClient } from '../../clients/cartClient';
 import { beginOrderPayment, redirectToVnpay } from './orderPayment';
-
-const BASE_TIMES = ['11:30', '18:30'];
 
 export function useCheckout() {
   const [params] = useSearchParams();
@@ -37,7 +36,7 @@ export function useCheckout() {
   const [customerPhone, setCustomerPhone] = useState('');
   const [serviceAddress, setServiceAddress] = useState('');
   const [date, setDate] = useState(params.get('date') ?? '');
-  const [time, setTime] = useState(params.get('time') ?? BASE_TIMES[1]);
+  const [time, setTime] = useState(() => normalizeMealTime(params.get('time')));
   const [customerNote, setCustomerNote] = useState('');
   const cartItemId=Number(params.get('cartItemId'));
   useEffect(()=>{
@@ -85,10 +84,8 @@ export function useCheckout() {
     : product
       ? Number(product.unitPrice) * guestCount
       : 0;
-  const times = Array.from(new Set([...BASE_TIMES, time]));
-  const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-  const scheduledAt = date && time ? new Date(`${date}T${time}:00`) : null;
-  const futureSchedule = Boolean(scheduledAt && Number.isFinite(scheduledAt.getTime()) && scheduledAt.getTime() > Date.now());
+  const today = vietnamToday();
+  const futureSchedule = isFutureMealSchedule(date, time);
 
   const canSubmit =
     product !== null &&
@@ -202,7 +199,6 @@ export function useCheckout() {
       apply: applyVoucher,
       clear: clearVoucher,
     },
-    times,
     form: {
       customerName,
       customerPhone,

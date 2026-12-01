@@ -1,6 +1,7 @@
 package com.james.LMS.seller.orders;
 
 import com.james.LMS.enums.OrderStatus;
+import com.fasterxml.jackson.annotation.JsonFormat;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.LocalDate;
@@ -35,16 +36,17 @@ public class ChefOrderService {
 
   public record OrderRow(long id, long version, String orderCode, String customerName,
       String productName, String serviceType, String customerPhone, String serviceAddress,
-      String customerNote, int guestCount, LocalDateTime scheduledAt, int durationMinutes,
+      String customerNote, int guestCount, @JsonFormat(shape = JsonFormat.Shape.STRING) LocalDateTime scheduledAt, int durationMinutes,
       BigDecimal totalAmount, String status, String escrowStatus, String rejectedReason,
-      Long createdAt, LocalDateTime chefCompletedAt) {}
+      Long createdAt, @JsonFormat(shape = JsonFormat.Shape.STRING) LocalDateTime chefCompletedAt) {}
   public record OrderPage(List<OrderRow> content, int page, int size, long totalElements,
       long totalPages) {}
   public record HistoryRow(String previousStatus, String newStatus, String note,
-      LocalDateTime changedAt) {}
+      @JsonFormat(shape = JsonFormat.Shape.STRING) LocalDateTime changedAt) {}
   public record ReceiptRow(long id, String filename, String mimeType, String note,
       String fileUrl, String evidenceType) {}
-  public record OrderDetail(OrderRow order, List<HistoryRow> history, List<ReceiptRow> receipts) {}
+  public record OrderDetail(OrderRow order, List<HistoryRow> history, List<ReceiptRow> receipts,
+      @JsonFormat(shape = JsonFormat.Shape.STRING) LocalDateTime reservedUntil) {}
   public record Summary(long pending, long unpaid, long active, long awaitingAcceptance,
       long completed, long today, List<OrderRow> recent) {}
   public record Transition(String expectedStatus, String targetStatus, Long version, String reason) {}
@@ -161,7 +163,7 @@ public class ChefOrderService {
         SELECT id,original_filename,mime_type,note,file_url,evidence_type FROM order_ingredient_receipts
         WHERE chef_id=? AND order_id=? AND is_active=true ORDER BY created_at DESC,id DESC
         """,(rs,n) -> new ReceiptRow(rs.getLong(1),rs.getString(2),rs.getString(3),rs.getString(4),rs.getString(5),rs.getString(6)),chef,id);
-    return new OrderDetail(rows.get(0),history,receipts);
+    return new OrderDetail(rows.get(0),history,receipts,reservedUntil(chef,id));
   }
 
   @Transactional
@@ -243,17 +245,16 @@ public class ChefOrderService {
   private void accept(long chef, OrderRow order) {
     LocalDateTime start=order.scheduledAt();
     int duration=order.durationMinutes();
-    if (duration < 30 || duration > 1440 || !start.isAfter(LocalDateTime.now(ZONE))
-        || !start.toLocalDate().equals(start.plusMinutes(duration).toLocalDate()))
-      throw error(HttpStatus.CONFLICT,"Ngày/giờ hoặc thời lượng phục vụ không hợp lệ.");
+    if (duration < 30 || duration > 1440 || !start.isAfter(LocalDateTime.now(ZONE)))
+      throw error(HttpStatus.CONFLICT,"Ngày/giờ hoặc thời lượng phục vụ không hợp lệ. Không thể nhận đơn đã bắt đầu.");
     LocalDateTime end=start.plusMinutes(duration);
-    Integer open=jdbc.queryForObject("""
-        SELECT count(*) FROM seller_schedules s WHERE s.seller_id=? AND s.is_active=true
-        AND s.available=true AND s.service_date=? AND s.start_time<=? AND s.end_time>=?
-        """,Integer.class,chef,java.sql.Date.valueOf(start.toLocalDate()),
-        java.sql.Time.valueOf(start.toLocalTime()),java.sql.Time.valueOf(end.toLocalTime()));
-    if (open == null || open == 0)
-      throw error(HttpStatus.CONFLICT,"Bạn chưa mở khung giờ bao phủ toàn bộ lịch phục vụ.");
+    LocalDateTime held=reservedUntil(chef,order.id());
+    if (held != null && held.isAfter(end)) end=held;
+    if (!ChefScheduleCoverage.isCovered(jdbc,chef,start,end))
+      throw error(HttpStatus.CONFLICT,"Bạn chưa mở lịch liên tục từ "
+          + start.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
+          + " đến " + end.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
+          + ". Hãy bổ sung phần giờ còn thiếu trong Lịch phục vụ hoặc từ chối đơn nếu không thể nhận.");
     Integer collisions=jdbc.queryForObject("""
         SELECT count(*) FROM chef_bookings WHERE chef_id=? AND order_id<>?
         AND booking_status='ACTIVE' AND starts_at<? AND ends_at>?
@@ -272,6 +273,13 @@ public class ChefOrderService {
     } catch (DataIntegrityViolationException ex) {
       throw error(HttpStatus.CONFLICT,"Lịch vừa bị trùng với một đơn khác. Vui lòng tải lại.");
     }
+  }
+
+  private LocalDateTime reservedUntil(long chef,long orderId) {
+    Timestamp end=jdbc.queryForObject("""
+        SELECT max(ends_at) FROM chef_bookings WHERE chef_id=? AND order_id=? AND booking_status='ACTIVE'
+        """,Timestamp.class,chef,orderId);
+    return end==null ? null : end.toLocalDateTime();
   }
 
   private static OrderStatus parse(String raw) {

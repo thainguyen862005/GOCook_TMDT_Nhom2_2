@@ -90,4 +90,60 @@ class ChefOrderServiceTest {
     verify(jdbc).query(contains("ORDER BY o.scheduled_at DESC"), any(RowMapper.class), any(Object[].class));
   }
 
+
+  private ChefOrderService.OrderRow pendingWithHold(LocalDateTime starts) {
+    var pending=new ChefOrderService.OrderRow(12,0,"GC-PAID","Buyer","Menu","MENU",null,null,null,
+        2,starts,120,new BigDecimal("392000"),"PENDING","HELD",null,0L,null);
+    doReturn(List.of(5L)).when(jdbc).query(contains("FOR UPDATE OF u"),any(RowMapper.class),eq(5L));
+    doReturn(List.of(pending)).when(jdbc).query(contains("FOR UPDATE OF o"),any(RowMapper.class),eq(5L),eq(12L));
+    doReturn(List.of("HELD")).when(jdbc).query(contains("FROM order_escrows WHERE order_id"),any(RowMapper.class),eq(12L));
+    when(jdbc.queryForObject(contains("SELECT max(ends_at)"),eq(java.sql.Timestamp.class),eq(5L),eq(12L)))
+        .thenReturn(java.sql.Timestamp.valueOf(starts.plusHours(3)));
+    return pending;
+  }
+
+  @Test void paidOrderWithGapCannotBeAcceptedAndRetainsOriginalHold() {
+    var starts=java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(2).atTime(19,40);
+    pendingWithHold(starts);
+    when(jdbc.queryForObject(contains("WITH requested AS"),eq(Boolean.class),eq(5L),
+        eq(java.sql.Timestamp.valueOf(starts)),eq(java.sql.Timestamp.valueOf(starts.plusHours(3))))).thenReturn(false);
+    var error=assertThrows(ResponseStatusException.class,()->service.transition(5L,12L,
+        new ChefOrderService.Transition("PENDING","CONFIRMED",0L,"")));
+    assertTrue(error.getReason().contains("22:40"));
+    verify(jdbc,never()).update(anyString(),any(Object[].class));
+  }
+
+  @Test void anotherActiveBookingStillBlocksAcceptanceAfterCoverageCheck() {
+    var starts=java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(2).atTime(19,40);
+    pendingWithHold(starts);
+    when(jdbc.queryForObject(contains("WITH requested AS"),eq(Boolean.class),eq(5L),
+        eq(java.sql.Timestamp.valueOf(starts)),eq(java.sql.Timestamp.valueOf(starts.plusHours(3))))).thenReturn(true);
+    when(jdbc.queryForObject(contains("order_id<>?"),eq(Integer.class),eq(5L),eq(12L),
+        eq(java.sql.Timestamp.valueOf(starts.plusHours(3))),eq(java.sql.Timestamp.valueOf(starts)))).thenReturn(1);
+    var error=assertThrows(ResponseStatusException.class,()->service.transition(5L,12L,
+        new ChefOrderService.Transition("PENDING","CONFIRMED",0L,"")));
+    assertTrue(error.getReason().contains("trùng lịch"));
+    verify(jdbc,never()).update(anyString(),any(Object[].class));
+  }
+
+  @Test void coveredPaidOrderKeepsAllThreeHoursWhenAccepted() {
+    var starts=java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(2).atTime(19,40);
+    var pending=pendingWithHold(starts);
+    var startTimestamp=java.sql.Timestamp.valueOf(starts);
+    var endTimestamp=java.sql.Timestamp.valueOf(starts.plusHours(3));
+    when(jdbc.queryForObject(contains("WITH requested AS"),eq(Boolean.class),eq(5L),eq(startTimestamp),eq(endTimestamp))).thenReturn(true);
+    when(jdbc.queryForObject(contains("order_id<>?"),eq(Integer.class),eq(5L),eq(12L),eq(endTimestamp),eq(startTimestamp))).thenReturn(0);
+    when(jdbc.update(contains("UPDATE chef_bookings SET"),eq(startTimestamp),eq(endTimestamp),eq(12L),eq(5L))).thenReturn(1);
+    when(jdbc.update(contains("UPDATE orders SET status"),eq("CONFIRMED"),eq("CONFIRMED"),eq(12L),eq(5L),eq(0L),eq("PENDING"))).thenReturn(1);
+    when(jdbc.queryForObject(contains("EXISTS(SELECT 1 FROM users"),eq(Boolean.class),eq(5L))).thenReturn(true);
+    var confirmed=new ChefOrderService.OrderRow(pending.id(),1L,pending.orderCode(),pending.customerName(),
+        pending.productName(),pending.serviceType(),null,null,null,2,starts,120,pending.totalAmount(),"CONFIRMED","HELD",null,0L,null);
+    doReturn(List.of(confirmed)).when(jdbc).query(contains("AND o.id=?"),any(RowMapper.class),eq(5L),eq(12L));
+    // Restore the specific transition lock stub after the broader read stub.
+    doReturn(List.of(pending)).when(jdbc).query(contains("FOR UPDATE OF o"),any(RowMapper.class),eq(5L),eq(12L));
+    var result=service.transition(5L,12L,new ChefOrderService.Transition("PENDING","CONFIRMED",0L,""));
+    assertEquals("CONFIRMED",result.order().status());
+    assertEquals(starts.plusHours(3),result.reservedUntil());
+    verify(jdbc).update(contains("UPDATE chef_bookings SET"),eq(startTimestamp),eq(endTimestamp),eq(12L),eq(5L));
+  }
 }

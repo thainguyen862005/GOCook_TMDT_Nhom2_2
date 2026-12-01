@@ -44,17 +44,19 @@ export function AdminStatisticsPage() {
     const [to, setTo] = useState(initial.to);
     const [groupBy, setGroupBy] = useState<RevenueGroupBy>('MONTH',);
     const [data, setData] = useState<StatisticsResponse | null>(null,);
+    const [loading, setLoading] = useState(false);
     const [message, setMessage] = useState<UiMessage | null>(null,);
 
     const load =
-        useCallback(async () => {
+        useCallback(async (range = { from, to }, grouping = groupBy) => {
             setMessage(null);
-
+            setLoading(true);
             try {
-                setData(await adminClient.statistics(from, to, groupBy,),);
+                setData(await adminClient.statistics(range.from, range.to, grouping,),);
             } catch (error) {
                 setMessage({text: error instanceof Error ? error.message : 'Không thể tải thống kê.',});
-            }
+                setData(null);
+            } finally { setLoading(false); }
         }, [from, to, groupBy]);
 
     useEffect(() => {
@@ -117,11 +119,12 @@ export function AdminStatisticsPage() {
         void load();
     }
 
-    function changeGrouping(next: RevenueGroupBy,) {
+    function changeGrouping(next: RevenueGroupBy, apply = false) {
         const range = rangeFor(next);
         setGroupBy(next);
         setFrom(range.from);
         setTo(range.to);
+        if (apply) void load(range, next);
     }
 
     return (
@@ -168,7 +171,7 @@ export function AdminStatisticsPage() {
 
                     <div className="field">
                         <span>&nbsp;</span>
-                        <button className="btn">Áp dụng</button>
+                        <button className="btn" disabled={loading}>Áp dụng</button>
                     </div>
 
                 </div>
@@ -176,16 +179,16 @@ export function AdminStatisticsPage() {
                 <div className="row">
                     <a className="btn secondary sm" href={`${appConfig.apiBaseUrl}/api/admin/reports/csv?type=bookings&from=${from}&to=${to}`} download>Xuất CSV đơn hàng</a>
                     <a className="btn secondary sm" href={`${appConfig.apiBaseUrl}/api/admin/reports/csv?type=payments&from=${from}&to=${to}`} download>Xuất CSV giao dịch</a>
-                    <button className="btn secondary sm" type="button" onClick={() => changeGrouping('DAY')}>30 ngày
+                    <button className="btn secondary sm" type="button" disabled={loading} onClick={() => changeGrouping('DAY', true)}>30 ngày
                     </button>
-                    <button className="btn secondary sm" type="button" onClick={() => changeGrouping('MONTH')}>6 tháng
+                    <button className="btn secondary sm" type="button" disabled={loading} onClick={() => changeGrouping('MONTH', true)}>6 tháng
                     </button>
-                    <button className="btn secondary sm" type="button" onClick={() => changeGrouping('YEAR')}>5 năm
+                    <button className="btn secondary sm" type="button" disabled={loading} onClick={() => changeGrouping('YEAR', true)}>5 năm
                     </button>
                 </div>
 
             </form>
-            {!data ? <Loading/> : (
+            {loading ? <Loading/> : !data ? null : (
                 <>
                     <div className="grid grid-4 admin-stats-metrics">
                         <MetricCard title="Doanh thu hoàn thành" value={money(data.revenue)}/>
@@ -214,7 +217,7 @@ export function AdminStatisticsPage() {
                                                 <span>{Number(item.revenue,) > 0 ? `${(Number(item.revenue,) / 1_000_000).toFixed(1)}tr` : '0'}</span>
 
                                                 <div className="bar" style={{
-                                                    height: `${Number(item.revenue,) === 0 ? 2 : Math.max(6, Number(item.revenue,) / chart.max * 100,)}%`,
+                                                    height: `${Number(item.revenue) === 0 ? 0 : Number(item.revenue) / chart.max * 100}%`,
                                                 }}
                                                 />
                                                 <span>{item.label}</span>

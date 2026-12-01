@@ -77,7 +77,7 @@ export function SellerOrderDetailPage(){
       <div className="between"><h2>{o.productName}</h2><span className="badge">{o.status==='PENDING'&&o.escrowStatus!=='HELD'?'Chờ khách thanh toán':chefStatusLabels[o.status]}</span></div>
       <dl className="chef-definitions"><div><dt>Khách hàng</dt><dd>{o.customerName}</dd></div>
         <div><dt>Số khách</dt><dd>{o.guestCount}</dd></div><div><dt>Ngày và giờ</dt><dd>{dateTime(o.scheduledAt)}</dd></div>
-        <div><dt>Thời lượng</dt><dd>{o.durationMinutes} phút</dd></div><div><dt>Địa chỉ</dt><dd>{o.serviceAddress||'Chưa được cung cấp'}</dd></div>
+        <div><dt>Thời lượng phục vụ</dt><dd>{o.durationMinutes} phút</dd></div>{data.reservedUntil&&<div><dt>Giữ lịch đến</dt><dd>{dateTime(data.reservedUntil)}</dd></div>}<div><dt>Địa chỉ</dt><dd>{o.serviceAddress||'Chưa được cung cấp'}</dd></div>
         <div><dt>Số điện thoại</dt><dd>{o.customerPhone||'Chưa được cung cấp'}</dd></div>
         <div><dt>Loại dịch vụ</dt><dd>{o.serviceType==='MENU'?'Thực đơn có sẵn':'Theo ngân sách'}</dd></div>
       </dl><div className="soft"><strong>Ghi chú khách hàng</strong><p>{o.customerNote||'Không có'}</p></div>
@@ -87,6 +87,9 @@ export function SellerOrderDetailPage(){
       <h2>Thanh toán và xử lý đơn</h2><h3>{money(o.totalAmount)}</h3>
       <p>Trạng thái tạm giữ: <strong>{o.escrowStatus==='HELD'?'Đang tạm giữ':o.escrowStatus==='RELEASED'?'Đã giải ngân':o.escrowStatus||'Khách chưa thanh toán qua VNPay'}</strong></p>
       <p className="small muted">Chỉ nhận đơn đã được Payment ghi nhận và escrow đang HELD. Chef không được tự giải ngân hoặc xác nhận thay khách.</p>
+      {o.status==='PENDING'&&<div className="soft stack-sm"><strong>Kiểm tra lịch trước khi nhận</strong>
+        <p className="small muted">Cần mở lịch liên tục từ giờ bắt đầu đến hết giờ giữ chỗ. Các khung mở liền nhau được tính chung.</p>
+        <Link className="text-link" to={`/seller/schedule${typeof o.scheduledAt==='string'&&/^\d{4}-\d{2}-\d{2}/.test(o.scheduledAt)?`?date=${o.scheduledAt.slice(0,10)}`:''}`}>Xem lịch và bổ sung giờ còn thiếu →</Link></div>}
       {missingProof&&<p role="status" className="notice warm">{missingProof}</p>}
       {next[o.status]&&<button disabled={busy||o.escrowStatus!=='HELD'||Boolean(missingProof)} className="btn" onClick={()=>void change(next[o.status] as ChefOrderStatus)}>
         {o.status==='PENDING'?'Nhận đơn':o.status==='CONFIRMED'?'Bắt đầu chuẩn bị':o.status==='PREPARING'?'Bắt đầu nấu':'Báo đã phục vụ xong'}</button>}
